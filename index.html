@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Classroom Pro Calendar & Kanban</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600&display=swap');
+        body { font-family: 'Kanit', sans-serif; background-color: #f1f5f9; }
+        
+        .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+        .day-card { min-height: 120px; border: 0.5px solid #e2e8f0; background: white; display: flex; flex-direction: column; overflow: hidden; }
+        .task-list-container { flex-grow: 1; overflow-y: auto; max-height: 100px; padding: 4px; display: flex; flex-direction: column; gap: 4px; }
+        .task-list-container::-webkit-scrollbar { width: 4px; }
+        .task-list-container::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        
+        .task-item { display: block; font-size: 0.7rem; line-height: 1.2; padding: 4px 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 4px solid rgba(0,0,0,0.1); text-align: left; }
+        .task-pending { background-color: #fee2e2; color: #991b1b; border-left-color: #ef4444; }
+        .task-done { background-color: #dcfce7; color: #166534; border-left-color: #22c55e; }
+        .today-marker { color: #3b82f6; font-weight: 900; text-decoration: underline; background: #eff6ff; border-radius: 50%; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; }
+
+        /* ตกแต่ง Kanban Board */
+        .kanban-col { min-height: 500px; }
+        .kanban-card.dragging { opacity: 0.5; transform: scale(0.95); }
+    </style>
+</head>
+<body class="p-2 md:p-6">
+
+    <div class="max-w-7xl mx-auto">
+        <div class="flex flex-col md:flex-row md:items-center justify-between mb-6 bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
+            <div>
+                <h1 class="text-2xl font-bold text-gray-800 flex items-center">
+                    <span class="mr-2">📚</span> Classroom Task Manager
+                </h1>
+            </div>
+            <div class="flex items-center gap-3 mt-4 md:mt-0">
+                <div class="flex bg-gray-100 p-1 rounded-xl">
+                    <button onclick="toggleView('calendar')" id="btn-cal" class="px-4 py-2 rounded-lg text-sm font-bold transition-all shadow bg-white text-blue-600">ปฏิทิน</button>
+                    <button onclick="toggleView('kanban')" id="btn-kan" class="px-4 py-2 rounded-lg text-sm font-bold transition-all text-gray-500 hover:text-gray-700">บอร์ดงาน</button>
+                    <button onclick="toggleView('settings')" id="btn-set" class="px-4 py-2 rounded-lg text-sm font-bold transition-all text-gray-500 hover:text-gray-700">ตั้งค่าวิชา</button>
+                </div>
+                <button onclick="fetchTasks()" class="bg-blue-600 hover:bg-blue-700 text-white p-2.5 rounded-xl shadow-md transition-transform active:scale-95">
+                    🔄 รีเฟรช
+                </button>
+            </div>
+        </div>
+
+        <div id="view-calendar">
+            <div class="bg-white rounded-2xl shadow-xl border border-gray-200 overflow-hidden">
+                <div class="flex items-center justify-between p-4 bg-gray-50 border-b">
+                    <button onclick="changeMonth(-1)" class="w-10 h-10 flex items-center justify-center hover:bg-white rounded-full border transition-all shadow-sm text-lg">◀</button>
+                    <h2 id="calendar-title" class="text-xl font-bold text-gray-700"></h2>
+                    <button onclick="changeMonth(1)" class="w-10 h-10 flex items-center justify-center hover:bg-white rounded-full border transition-all shadow-sm text-lg">▶</button>
+                </div>
+                <div class="calendar-grid bg-gray-100 text-center py-3 border-b text-xs font-black uppercase tracking-widest text-gray-500">
+                    <div>อาทิตย์</div><div>จันทร์</div><div>อังคาร</div><div>พุธ</div><div>พฤหัสบดี</div><div>ศุกร์</div><div>เสาร์</div>
+                </div>
+                <div id="calendar-body" class="calendar-grid bg-gray-200 gap-[1px]"></div>
+            </div>
+
+            <div class="mt-12 mb-20">
+                <h2 class="text-xl font-bold text-gray-800 mb-6 flex items-center">
+                    <span class="p-2 bg-yellow-100 rounded-lg mr-3">📌</span> งานที่ไม่มีกำหนดส่ง
+                </h2>
+                <div id="no-due-date-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+            </div>
+        </div>
+
+        <div id="view-kanban" class="hidden h-auto mb-20">
+            <p class="text-gray-500 mb-6 font-medium">ลาก-วาง เพื่อเปลี่ยนสถานะงาน (แสดงเฉพาะงานที่ยังไม่ส่งใน Classroom)</p>
+            <div class="flex flex-col lg:flex-row gap-6">
+                <div class="flex-1 bg-gray-200/60 rounded-3xl p-5 border border-gray-200 kanban-col" 
+                     ondrop="drop(event, 'todo')" ondragover="allowDrop(event)">
+                    <div class="flex justify-between items-center mb-4 px-2">
+                        <h3 class="font-bold text-gray-700 text-lg">📋 ยังไม่ทำ</h3>
+                        <span id="count-todo" class="bg-gray-300 text-gray-700 text-xs font-bold px-2 py-1 rounded-full">0</span>
+                    </div>
+                    <div id="col-todo" class="flex flex-col gap-3 h-full"></div>
+                </div>
+
+                <div class="flex-1 bg-blue-50 rounded-3xl p-5 border border-blue-100 kanban-col" 
+                     ondrop="drop(event, 'inprogress')" ondragover="allowDrop(event)">
+                    <div class="flex justify-between items-center mb-4 px-2">
+                        <h3 class="font-bold text-blue-700 text-lg">⏳ กำลังทำ</h3>
+                        <span id="count-inprogress" class="bg-blue-200 text-blue-700 text-xs font-bold px-2 py-1 rounded-full">0</span>
+                    </div>
+                    <div id="col-inprogress" class="flex flex-col gap-3 h-full"></div>
+                </div>
+
+                <div class="flex-1 bg-green-50 rounded-3xl p-5 border border-green-100 kanban-col" 
+                     ondrop="drop(event, 'done')" ondragover="allowDrop(event)">
+                    <div class="flex justify-between items-center mb-4 px-2">
+                        <h3 class="font-bold text-green-700 text-lg">✅ เสร็จแล้ว (รอส่ง)</h3>
+                        <span id="count-done" class="bg-green-200 text-green-700 text-xs font-bold px-2 py-1 rounded-full">0</span>
+                    </div>
+                    <div id="col-done" class="flex flex-col gap-3 h-full"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="view-settings" class="hidden bg-white p-8 rounded-2xl shadow-sm border border-gray-200 mb-8">
+            <h2 class="text-xl font-bold mb-2">ตั้งค่าการแสดงผล</h2>
+            <p class="text-gray-500 mb-6 italic">เลือกวิชาที่คุณต้องการให้แสดงบนปฏิทินและบอร์ด</p>
+            <div id="course-filter-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+            <div class="mt-8 border-t pt-6 text-right">
+                <button onclick="saveSettings()" class="bg-green-600 hover:bg-green-700 text-white px-8 py-3 rounded-xl font-bold shadow-lg transition-all">
+                    บันทึกการตั้งค่า
+                </button>
+            </div>
+        </div>
+
+        <div id="loading" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex flex-col items-center justify-center hidden">
+            <div class="bg-white p-8 rounded-3xl shadow-2xl flex flex-col items-center">
+                <div class="animate-spin rounded-full h-14 w-14 border-t-4 border-b-4 border-blue-600 mb-4"></div>
+                <p class="text-xl font-bold text-gray-800">กำลังซิงค์ Classroom...</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let allData = [];
+        let hiddenCourses = JSON.parse(localStorage.getItem('hiddenCourses') || '[]');
+        // ตัวแปรสำหรับจำสถานะการลากวาง (เก็บด้วย Task ID)
+        let kanbanState = JSON.parse(localStorage.getItem('kanbanState') || '{}');
+        let currentMonth = new Date();
+
+        async function fetchTasks() {
+            document.getElementById('loading').classList.remove('hidden');
+            try {
+                const response = await fetch('/api/tasks');
+                const result = await response.json();
+                allData = result.data || [];
+                renderAll();
+            } catch (error) {
+                console.error('Error:', error);
+            } finally {
+                document.getElementById('loading').classList.add('hidden');
+            }
+        }
+
+        function renderAll() {
+            renderSettings();
+            renderCalendar();
+            renderNoDueDate();
+            renderKanban(); // เรนเดอร์หน้าบอร์ดงาน
+        }
+
+        // ======================== KANBAN BOARD LOGIC ========================
+        function renderKanban() {
+            const colTodo = document.getElementById('col-todo');
+            const colInprogress = document.getElementById('col-inprogress');
+            const colDone = document.getElementById('col-done');
+
+            colTodo.innerHTML = ''; colInprogress.innerHTML = ''; colDone.innerHTML = '';
+            let counts = { todo: 0, inprogress: 0, done: 0 };
+
+            allData.filter(c => !hiddenCourses.includes(c.course_id)).forEach(c => {
+                c.tasks.forEach(t => {
+                    // กรองเอาเฉพาะงานที่ "ยังไม่ส่ง" ใน Classroom จริงๆ เท่านั้น
+                    if (t.raw_status !== 'TURNED_IN' && t.raw_status !== 'RETURNED') {
+                        // เช็คสถานะที่เราเคยลากวางไว้ (ถ้าไม่เคยมี ให้ตกอยู่ที่ todo)
+                        const status = kanbanState[t.id] || 'todo';
+                        counts[status]++;
+
+                        const taskHtml = `
+                            <div id="${t.id}" class="kanban-card bg-white p-4 rounded-2xl shadow-sm border border-gray-100 cursor-move hover:shadow-md transition-all select-none"
+                                 draggable="true" ondragstart="drag(event)" ondragend="dragEnd(event)">
+                                <div class="flex justify-between items-start mb-2">
+                                    <span class="text-[10px] font-black uppercase text-blue-500 bg-blue-50 px-2 py-0.5 rounded">${c.course}</span>
+                                    <a href="${t.link}" target="_blank" class="text-xs text-blue-500 hover:underline">เปิดลิงก์ ↗</a>
+                                </div>
+                                <h4 class="font-bold text-gray-800 text-sm leading-tight">${t.title}</h4>
+                                <div class="mt-3 text-xs font-medium text-gray-500 flex items-center">
+                                    <span class="mr-1">📅</span> กำหนดส่ง: <span class="${t.due_date !== 'ไม่มีกำหนดส่ง' ? 'text-red-500 font-bold ml-1' : 'ml-1'}">${t.due_date}</span>
+                                </div>
+                            </div>
+                        `;
+
+                        if (status === 'inprogress') colInprogress.innerHTML += taskHtml;
+                        else if (status === 'done') colDone.innerHTML += taskHtml;
+                        else colTodo.innerHTML += taskHtml;
+                    }
+                });
+            });
+
+            // อัปเดตตัวเลขจำนวนงาน
+            document.getElementById('count-todo').innerText = counts.todo;
+            document.getElementById('count-inprogress').innerText = counts.inprogress;
+            document.getElementById('count-done').innerText = counts.done;
+        }
+
+        function allowDrop(ev) {
+            ev.preventDefault();
+        }
+
+        function drag(ev) {
+            ev.target.classList.add('opacity-50', 'scale-95'); // เอฟเฟคตอนกำลังลาก
+            ev.dataTransfer.setData("text", ev.target.id);
+        }
+
+        function dragEnd(ev) {
+            ev.target.classList.remove('opacity-50', 'scale-95');
+        }
+
+        function drop(ev, newStatus) {
+            ev.preventDefault();
+            const taskId = ev.dataTransfer.getData("text");
+            // บันทึกสถานะใหม่ลง Object และ LocalStorage
+            kanbanState[taskId] = newStatus;
+            localStorage.setItem('kanbanState', JSON.stringify(kanbanState));
+            // จัดการเรนเดอร์บอร์ดใหม่ทันที
+            renderKanban();
+        }
+        // ====================================================================
+
+        function renderSettings() {
+            const list = document.getElementById('course-filter-list');
+            list.innerHTML = '';
+            allData.forEach(c => {
+                const isChecked = !hiddenCourses.includes(c.course_id);
+                list.innerHTML += `
+                    <label class="group flex items-center p-4 border-2 rounded-2xl cursor-pointer transition-all ${isChecked ? 'border-blue-100 bg-blue-50/30' : 'border-gray-100 bg-white'}">
+                        <input type="checkbox" class="w-6 h-6 rounded-lg text-blue-600 mr-4 focus:ring-0" ${isChecked ? 'checked' : ''} onchange="toggleCourse('${c.course_id}')">
+                        <span class="font-bold text-gray-700 group-hover:text-blue-600 text-sm">${c.course}</span>
+                    </label>
+                `;
+            });
+        }
+
+        function toggleCourse(id) {
+            if (hiddenCourses.includes(id)) hiddenCourses = hiddenCourses.filter(i => i !== id);
+            else hiddenCourses.push(id);
+        }
+
+        function saveSettings() {
+            localStorage.setItem('hiddenCourses', JSON.stringify(hiddenCourses));
+            renderAll();
+            toggleView('calendar');
+        }
+
+        function toggleView(view) {
+            document.getElementById('view-calendar').classList.toggle('hidden', view !== 'calendar');
+            document.getElementById('view-kanban').classList.toggle('hidden', view !== 'kanban');
+            document.getElementById('view-settings').classList.toggle('hidden', view !== 'settings');
+            
+            ['cal', 'kan', 'set'].forEach(v => {
+                let btn = document.getElementById('btn-' + v);
+                if (view === (v === 'cal' ? 'calendar' : v === 'kan' ? 'kanban' : 'settings')) {
+                    btn.className = 'px-4 py-2 rounded-lg text-sm font-bold transition-all shadow bg-white text-blue-600';
+                } else {
+                    btn.className = 'px-4 py-2 rounded-lg text-sm font-bold transition-all text-gray-500 hover:text-gray-700';
+                }
+            });
+        }
+
+        function renderCalendar() {
+            const body = document.getElementById('calendar-body');
+            const title = document.getElementById('calendar-title');
+            body.innerHTML = '';
+
+            const year = currentMonth.getFullYear();
+            const month = currentMonth.getMonth();
+            title.innerText = new Intl.DateTimeFormat('th-TH', { month: 'long', year: 'numeric' }).format(currentMonth);
+
+            const firstDay = new Date(year, month, 1).getDay();
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+            for (let i = 0; i < firstDay; i++) body.innerHTML += `<div class="day-card bg-gray-50/50"></div>`;
+
+            for (let day = 1; day <= daysInMonth; day++) {
+                const dateStr = `${day.toString().padStart(2, '0')}/${(month + 1).toString().padStart(2, '0')}/${year}`;
+                const isToday = new Date().toLocaleDateString('th-TH') === new Date(year, month, day).toLocaleDateString('th-TH');
+                
+                let dayTasks = [];
+                allData.filter(c => !hiddenCourses.includes(c.course_id)).forEach(c => {
+                    c.tasks.forEach(t => { if (t.due_date === dateStr) dayTasks.push({ ...t, courseName: c.course }); });
+                });
+
+                let tasksHtml = dayTasks.map(t => {
+                    let statusClass = t.raw_status === 'TURNED_IN' || t.raw_status === 'RETURNED' ? 'task-done' : 'task-pending';
+                    return `<a href="${t.link}" target="_blank" class="task-item ${statusClass}" title="วิชา: ${t.courseName}\nสถานะ: ${t.status}">
+                                ${t.title}
+                            </a>`;
+                }).join('');
+
+                body.innerHTML += `
+                    <div class="day-card ${isToday ? 'bg-blue-50/20' : ''}">
+                        <div class="p-2 text-right">
+                            <span class="text-xs font-black ${isToday ? 'today-marker' : 'text-gray-400'}">${day}</span>
+                        </div>
+                        <div class="task-list-container">${tasksHtml}</div>
+                    </div>
+                `;
+            }
+        }
+
+        function renderNoDueDate() {
+            const container = document.getElementById('no-due-date-list');
+            container.innerHTML = '';
+            
+            allData.filter(c => !hiddenCourses.includes(c.course_id)).forEach(c => {
+                c.tasks.filter(t => t.due_date === "ไม่มีกำหนดส่ง").forEach(t => {
+                    let isDone = t.raw_status === 'TURNED_IN' || t.raw_status === 'RETURNED';
+                    let statusColor = isDone ? 'bg-green-100 text-green-700 border-green-200' : 'bg-red-100 text-red-700 border-red-200';
+                    
+                    container.innerHTML += `
+                        <div class="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
+                            <div class="mb-4">
+                                <span class="text-[10px] font-black uppercase text-blue-500 bg-blue-50 px-2 py-0.5 rounded">${c.course}</span>
+                                <a href="${t.link}" target="_blank" class="block mt-2 font-bold text-gray-800 hover:text-blue-600 leading-tight">${t.title}</a>
+                            </div>
+                            <div class="flex items-center justify-between mt-auto pt-3 border-t">
+                                <span class="text-[10px] font-bold px-3 py-1 rounded-full border ${statusColor}">${t.status}</span>
+                                <span class="text-[10px] text-gray-400 font-bold">ไม่มีกำหนดส่ง</span>
+                            </div>
+                        </div>
+                    `;
+                });
+            });
+        }
+
+        function changeMonth(step) {
+            currentMonth.setMonth(currentMonth.getMonth() + step);
+            renderCalendar();
+        }
+
+        window.onload = fetchTasks;
+    </script>
+</body>
+</html>
